@@ -1,0 +1,20 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "kasane-qmk-bridge"
+dynamic = ["version"]
+description = "Reads QMK for kasane (a separate GPL program; kasane talks to it only through the command line and JSON)."
+requires-python = ">=3.10"
+license = { text = "GPL-2.0-or-later" }
+readme = "README.md"
+
+[project.scripts]
+kasane-qmk-bridge = "kasane_qmk_bridge.cli:main"
+
+[tool.setuptools.dynamic]
+version = { attr = "kasane_qmk_bridge.__version__" }
+
+[tool.setuptools.packages.find]
+where = ["src"]

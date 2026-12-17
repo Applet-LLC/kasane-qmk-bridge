@@ -1,0 +1,2 @@
+Copied from kasane/docs/qmk-bridge/response.schema.json (and docs/QMK-BRIDGE-PROTOCOL.md) on 2026-12-17.
+The schema is Apache-2.0 (kasane's own work), included here so the bridge can be tested against it.

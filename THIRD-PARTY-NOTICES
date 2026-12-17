@@ -1,0 +1,13 @@
+THIRD-PARTY NOTICES — kasane-qmk-bridge
+
+kasane-qmk-bridge itself is licensed under GPL-2.0-or-later (see LICENSE).
+
+The source code uses only the Python standard library. The exe is built with PyInstaller and therefore contains:
+
+- The Python runtime (Python Software Foundation License, https://docs.python.org/3/license.html)
+- PyInstaller's bootloader (GPL-2.0-or-later with the PyInstaller bootloader exception, https://github.com/pyinstaller/pyinstaller/blob/develop/COPYING.txt)
+
+qmk_firmware (GPL-2.0-or-later) is NOT included. The bridge reads the user's own checkout at run time, through the `qmk` command and plain files.
+
+kasane (Apache-2.0) is a separate program. It starts this program as a separate process and reads its standard output
+(docs/QMK-BRIDGE-PROTOCOL.md in the kasane repository); it does not link to it.
