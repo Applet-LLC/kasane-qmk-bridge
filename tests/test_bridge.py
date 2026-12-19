@@ -234,6 +234,25 @@ class LogTests(unittest.TestCase):
         self.assertEqual(qa.clean_log(self.WELCOME + "Compiling: a.c  \x1b[32;01m[OK]\x1b[0m"), "Compiling: a.c  [OK]")
 
 
+class EmitTests(unittest.TestCase):
+    def test_lone_surrogates_in_a_message_do_not_break_the_output(self) -> None:
+        import io
+        from kasane_qmk_bridge import protocol
+        buf = io.BytesIO()
+
+        class Out:
+            buffer = buf
+
+            def flush(self) -> None: pass
+        old = sys.stdout
+        sys.stdout = Out()  # type: ignore[assignment]
+        try:
+            protocol.emit({"error": {"message": "bad \udc92 byte"}})
+        finally:
+            sys.stdout = old
+        self.assertEqual(json.loads(buf.getvalue().decode("utf-8"))["error"]["message"], "bad ? byte")
+
+
 class SafetyTests(BridgeTestCase):
     def test_dangerous_arguments_are_refused_before_anything_runs(self) -> None:
         for kb in ("kb; calc", "kb && x", "../evil", "a/../b", "kb name", 'kb"x', "kb|x", ""):

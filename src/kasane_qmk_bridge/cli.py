@@ -163,7 +163,7 @@ def cmd_describe(a: argparse.Namespace) -> Result:
         default_keymap["layers"] = _normalize_layers(home, default_keymap["layers"], warnings)
 
     data = {
-        "keyboard": a.keyboard, "requested": a.keyboard,
+        "keyboard": qa.resolve_keyboard(home, a.keyboard), "requested": a.keyboard,
         "keyboardName": info.get("keyboard_name"), "manufacturer": info.get("manufacturer"),
         "layouts": [{"name": n, "keyCount": len(v.get("layout", [])) if isinstance(v, dict) else 0, "aliasOf": None} for n, v in layouts.items()]
                    + [{"name": al, "keyCount": len(layouts[t].get("layout", [])) if isinstance(layouts[t], dict) else 0, "aliasOf": t}

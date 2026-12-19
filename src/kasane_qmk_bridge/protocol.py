@@ -89,6 +89,7 @@ def envelope(command: str, ok: bool, data: dict[str, Any] | None, warnings: list
 def emit(doc: dict[str, Any]) -> None:
     """Writes the single JSON document to stdout as UTF-8 (independent of the console code page)."""
     text = json.dumps(doc, ensure_ascii=False)
-    sys.stdout.buffer.write(text.encode("utf-8"))
+    # qmk's messages can contain bytes that were decoded to lone surrogates; they must not reach the consumer (or crash the encoder)
+    sys.stdout.buffer.write(text.encode("utf-8", errors="replace"))
     sys.stdout.buffer.write(b"\n")
     sys.stdout.buffer.flush()

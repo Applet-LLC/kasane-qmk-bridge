@@ -188,6 +188,29 @@ def list_keyboards(home: Path, contains: str | None, limit: int) -> list[str]:
     return names[:limit]
 
 
+_RESOLVE_HELPER = r"""
+import sys
+from qmk.keyboard import keyboard_folder
+print('RESOLVED:' + keyboard_folder(sys.argv[1]))
+"""
+
+
+def resolve_keyboard(home: Path, keyboard: str) -> str:
+    """The keyboard's folder name after QMK resolved renamed keyboards (keyboard_aliases) and default folders. Returns the name as given when this cannot be done."""
+    check_keyboard(keyboard)
+    if os.environ.get(TEST_QMK_ENV):
+        return keyboard
+    try:
+        cp = _run_qmk_python(home, _RESOLVE_HELPER.replace("sys.argv[1]", repr(keyboard)), 60)
+    except BridgeError:
+        return keyboard
+    for line in cp.stdout.splitlines():
+        if line.startswith("RESOLVED:"):
+            name = line[len("RESOLVED:"):].strip()
+            return name if KEYBOARD_RE.match(name) else keyboard
+    return keyboard
+
+
 def keyboard_info(home: Path, keyboard: str) -> dict[str, Any]:
     check_keyboard(keyboard)
     cp = run_qmk(["info", "-kb", keyboard, "-f", "json"], home, 60)
@@ -411,6 +434,7 @@ def _run_qmk_python(home: Path, source: str, timeout: float) -> subprocess.Compl
     env = dict(os.environ)
     env["QMK_HOME"] = str(home)
     env["PYTHONIOENCODING"] = "utf-8"
+    env["ORIG_CWD"] = str(home)  # qmk.path reads it when it is imported
     override = os.environ.get(TEST_QMK_ENV)
     if override:  # tests: the stand-in prints the same JSON for "__keycode-data__"
         cmd = ([sys.executable, override] if override.lower().endswith(".py") else [override]) + ["__keycode-data__"]
