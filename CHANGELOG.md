@@ -6,6 +6,7 @@ First version run against a real QMK (qmk_firmware commit 8c04f471f6dd, QMK MSYS
 
 - New: `normalize` (language aliases such as `JP_YEN` → `KC_INT3`; reports names QMK does not know) and `keycodes` (names, aliases, values, spec version),
   read through QMK's own `qmk.keycodes` module (run with QMK's Python). The keycode data is cached per qmk_firmware commit in `%LOCALAPPDATA%\kasane-qmk-bridge\cache\`; `--no-cache` skips it.
+- `describe --normalize` and `c2json --normalize` now replace language aliases in the layers (names QMK does not know, such as the enum names of a keymap.c, stay as written, with a warning).
 - Fixed: with QMK MSYS, `qmk` now runs (needs `MSYSTEM=MINGW64`); the login shell's welcome message on stdout no longer breaks the JSON reading;
   the welcome message and colour codes are dropped from `validate` logs.
 - Fixed: `describe` resolves `layout_aliases` (the default keymap of `planck/rev6` uses `LAYOUT_planck_grid`, an alias), and lists the aliases in `layouts` with `aliasOf`.

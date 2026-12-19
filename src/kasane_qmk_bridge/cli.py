@@ -80,6 +80,22 @@ def cmd_list_keyboards(a: argparse.Namespace) -> Result:
     return Result("list-keyboards", {"keyboards": names, "aliases": {}}, qmk=qa.qmk_info(home))
 
 
+def _normalize_layers(home: Path, layers: list[Any], warnings: list[str]) -> list[Any]:
+    """Replaces language aliases (JP_YEN -> KC_INT3) in every layer. Names QMK does not know (keymap.c's own enum names such as _LOWER) stay as written."""
+    try:
+        data = qa.keycode_data(home)
+    except BridgeError as ex:
+        warnings.append(f"--normalize was skipped: {ex.message}")
+        return layers
+    unique = sorted({str(k) for layer in layers if isinstance(layer, list) for k in layer})
+    results = qa.normalize_keycodes(data, unique)
+    mapped = {r["in"]: (r["out"] if r["known"] else r["in"]) for r in results}
+    unknown = sum(1 for r in results if not r["known"])
+    if unknown:
+        warnings.append(f"{unknown} keycode name(s) are not in this QMK's keycode list (for example names defined by the keymap.c itself); they are returned as written")
+    return [[mapped.get(str(k), str(k)) for k in layer] if isinstance(layer, list) else layer for layer in layers]
+
+
 def cmd_describe(a: argparse.Namespace) -> Result:
     check_keyboard(a.keyboard)
     check_keymap(a.keymap)
@@ -143,8 +159,8 @@ def cmd_describe(a: argparse.Namespace) -> Result:
                               "layers": [[str(k) for k in layer] for layer in layers]}
         else:
             warnings.append("the default keymap does not have the same number of keys as the layout")
-    if a.normalize:
-        warnings.append("--normalize: keycode names are returned as written in the keymap (normalization is not implemented in this version)")
+    if a.normalize and default_keymap is not None:
+        default_keymap["layers"] = _normalize_layers(home, default_keymap["layers"], warnings)
 
     data = {
         "keyboard": a.keyboard, "requested": a.keyboard,
@@ -163,7 +179,9 @@ def cmd_c2json(a: argparse.Namespace) -> Result:
     check_keyboard(a.keyboard)
     home = qa.find_qmk_home(a.qmk_home)
     data = qa.c2json(home, a.keyboard, Path(a.file))
-    warnings = ["--normalize: not implemented in this version"] if a.normalize else []
+    warnings: list[str] = []
+    if a.normalize and isinstance(data.get("layers"), list):
+        data["layers"] = _normalize_layers(home, data["layers"], warnings)
     return Result("c2json", {"keymapJson": data}, warnings, qa.qmk_info(home))
 
 

@@ -158,6 +158,12 @@ class CommandTests(BridgeTestCase):
         self.assertEqual(got["FOO_BAR"], (None, False))
         self.assertEqual(got["MO(1)"], ("MO(1)", True))
 
+    def test_describe_normalize_keeps_unknown_names_as_written_and_says_so(self) -> None:
+        code, doc = self.run_cli("describe", "--qmk-home", str(self.home), "--keyboard", "kasane_test/mini", "--normalize")
+        self.assertEqual(code, 0)
+        self.assertEqual(doc["data"]["defaultKeymap"]["layers"][0], ["KC_A", "KC_B", "MO(1)"])
+        self.assertFalse(any("not implemented" in w for w in doc["warnings"]))
+
     def test_keycodes_lists_names_and_filters_by_prefix(self) -> None:
         code, doc = self.run_cli("keycodes", "--qmk-home", str(self.home))
         self.assertEqual(code, 0)
