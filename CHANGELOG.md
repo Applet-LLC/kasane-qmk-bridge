@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.2.0 — 2026-12-19 (protocol 1, unchanged)
+
+First version run against a real QMK (qmk_firmware commit 8c04f471f6dd, QMK MSYS, `planck/rev6`).
+
+- New: `normalize` (language aliases such as `JP_YEN` → `KC_INT3`; reports names QMK does not know) and `keycodes` (names, aliases, values, spec version),
+  read through QMK's own `qmk.keycodes` module (run with QMK's Python). The keycode data is cached per qmk_firmware commit in `%LOCALAPPDATA%\kasane-qmk-bridge\cache\`; `--no-cache` skips it.
+- Fixed: with QMK MSYS, `qmk` now runs (needs `MSYSTEM=MINGW64`); the login shell's welcome message on stdout no longer breaks the JSON reading;
+  the welcome message and colour codes are dropped from `validate` logs.
+- Fixed: `describe` resolves `layout_aliases` (the default keymap of `planck/rev6` uses `LAYOUT_planck_grid`, an alias), and lists the aliases in `layouts` with `aliasOf`.
+- Fixed: `validate --compile` removed its temporary keymap folder but left `<kb>_<name>.bin` in qmk_firmware and files under `.build`; both are removed now. `firmwareSize` is reported.
+
 ## 0.1.0 — 2026-12-17
 
 First version (protocol 1). There is no git on the machine this was written on; versions are tracked here and in `src/kasane_qmk_bridge/__init__.py`.

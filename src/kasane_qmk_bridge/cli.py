@@ -34,6 +34,7 @@ def build_parser() -> argparse.ArgumentParser:
     def common(sp: argparse.ArgumentParser) -> None:
         sp.add_argument("--qmk-home", default=None)
         sp.add_argument("--timeout", type=float, default=None)
+        sp.add_argument("--no-cache", action="store_true")
 
     sub.add_parser("version")
     common(sub.add_parser("env"))
@@ -102,7 +103,14 @@ def cmd_describe(a: argparse.Namespace) -> Result:
     else:
         warnings.append(f"no keymap named {a.keymap!r} was found for this keyboard")
 
-    chosen = a.layout or (keymap_data or {}).get("layout")
+    # layout_aliases (e.g. LAYOUT -> LAYOUT_ortho_4x12): a keymap may name a layout by an alias
+    aliases: dict[str, str] = {k: v for k, v in (info.get("layout_aliases") or {}).items() if isinstance(k, str) and isinstance(v, str)}
+    if keymap_data is not None and isinstance(keymap_data.get("layout"), str) and keymap_data["layout"] not in layouts:
+        resolved = aliases.get(keymap_data["layout"])
+        if resolved in layouts:
+            keymap_data = {**keymap_data, "layout": resolved}
+    wanted = aliases.get(a.layout, a.layout) if a.layout else None
+    chosen = wanted or (keymap_data or {}).get("layout")
     if chosen not in layouts:
         if a.layout:
             raise BridgeError("layout-not-found", f"layout {a.layout!r} is not a layout of {a.keyboard}", NOT_FOUND)
@@ -141,7 +149,9 @@ def cmd_describe(a: argparse.Namespace) -> Result:
     data = {
         "keyboard": a.keyboard, "requested": a.keyboard,
         "keyboardName": info.get("keyboard_name"), "manufacturer": info.get("manufacturer"),
-        "layouts": [{"name": n, "keyCount": len(v.get("layout", [])) if isinstance(v, dict) else 0, "aliasOf": None} for n, v in layouts.items()],
+        "layouts": [{"name": n, "keyCount": len(v.get("layout", [])) if isinstance(v, dict) else 0, "aliasOf": None} for n, v in layouts.items()]
+                   + [{"name": al, "keyCount": len(layouts[t].get("layout", [])) if isinstance(layouts[t], dict) else 0, "aliasOf": t}
+                      for al, t in aliases.items() if t in layouts and al not in layouts],
         "layout": chosen, "keys": keys, "defaultKeymap": default_keymap,
         "features": {"combo": bool((info.get("features") or {}).get("combo")), "tapDance": bool((info.get("features") or {}).get("tap_dance")),
                      "keyOverride": bool((info.get("features") or {}).get("key_override"))},
@@ -158,11 +168,21 @@ def cmd_c2json(a: argparse.Namespace) -> Result:
 
 
 def cmd_normalize(a: argparse.Namespace) -> Result:
-    raise BridgeError("not-implemented", "normalize is not implemented in this version of the bridge (see CHANGELOG.md)", OTHER)
+    names = list(a.keycodes)
+    if len(names) > 5000 or any(len(n) > 200 for n in names):
+        raise BridgeError("bad-argument", "too many keycodes, or one is longer than 200 characters", BAD_ARGS)
+    home = qa.find_qmk_home(a.qmk_home)
+    data = qa.keycode_data(home, not a.no_cache)
+    return Result("normalize", {"results": qa.normalize_keycodes(data, names)}, qmk=qa.qmk_info(home))
 
 
 def cmd_keycodes(a: argparse.Namespace) -> Result:
-    raise BridgeError("not-implemented", "keycodes is not implemented in this version of the bridge (see CHANGELOG.md)", OTHER)
+    home = qa.find_qmk_home(a.qmk_home)
+    data = qa.keycode_data(home, not a.no_cache)
+    items = [{"name": e["name"], "aliases": e.get("aliases", []), "value": e.get("value")} for e in data["keycodes"] if isinstance(e, dict) and isinstance(e.get("name"), str)]
+    if a.prefix:
+        items = [e for e in items if e["name"].startswith(a.prefix) or any(x.startswith(a.prefix) for x in e["aliases"])]
+    return Result("keycodes", {"specVersion": data.get("specVersion"), "keycodes": items}, qmk=qa.qmk_info(home))
 
 
 def cmd_validate(a: argparse.Namespace) -> Result:

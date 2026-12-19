@@ -14,7 +14,8 @@ standard output. There is no DLL and no library linking. The protocol is in kasa
 | `describe --keyboard KB [--layout L] [--keymap default]` | key positions and the default keymap (`qmk info -kb KB -f json`, plus the keymap files) |
 | `c2json --keyboard KB --file keymap.c` | keymap.c to keymap.json (`qmk c2json`) |
 | `validate (--keymap-json F \| --keymap-dir D --keyboard KB) [--compile]` | `qmk json2c`, a syntax check, or `qmk compile` in a temporary keymap folder (removed afterwards) |
-| `normalize`, `keycodes` | **not implemented yet** (answer `not-implemented`) |
+| `normalize --keycodes K1 K2 ...` | language aliases to plain names (`JP_YEN` → `KC_INT3`), and whether QMK knows each name (QMK's `qmk.keycodes`; cached per commit, `--no-cache` skips) |
+| `keycodes [--prefix KC_]` | the keycode names, aliases and values of this QMK |
 
 Output is always one UTF-8 JSON document. Exit codes: 0 ok, 1 other, 2 bad arguments, 3 no qmk_firmware, 4 keyboard/layout/keymap not found,
 5 parse failed, 6 validation failed, 7 no toolchain.
@@ -31,16 +32,17 @@ python -I -m unittest discover -s tests -v     # no extra packages needed
 pwsh build.ps1                                 # dist\kasane-qmk-bridge-<ver>-win-x64.zip and -src.zip (needs PyInstaller)
 ```
 
-## Not verified
+## Verified, and not yet
 
-This was written on a machine without qmk_firmware and without the QMK source, so **it has not been run against real QMK**. The tests use a stand-in
-for `qmk` (`tests/fake_qmk.py`) and a hand-made folder, which only show that the plumbing (arguments, JSON, exit codes, cleanup) works. Assumed, and to be
-checked on a real QMK before relying on it:
+Run against a real QMK (qmk_firmware commit 8c04f471f6dd, QMK MSYS 1.2.0 CLI, 2026-12-19), with `planck/rev6`:
 
-- `qmk info -kb KB -f json` prints (possibly after log lines) a JSON object with `layouts.<NAME>.layout[]` entries carrying `matrix`, `x`, `y`, `w`, `h`, `label`.
-- `qmk c2json -kb KB -km KM FILE` prints a keymap.json to standard output.
-- `qmk json2c FILE` exits non-zero on a bad keymap.json; `qmk compile -kb KB -km NAME` finds a keymap folder placed under the keyboard's own folder.
-- The default keymap lives in `keymaps/<name>/keymap.json` or `keymap.c` of the keyboard's folder or of a parent folder (rev folders).
+- `env`, `list-keyboards`, `describe` (key positions, layouts and `layout_aliases`, the default `keymap.c` through `c2json`), `c2json`, `normalize`, `keycodes`.
+- `validate --keymap-json` (`qmk json2c`) and `validate --keymap-dir ... --compile` (a keymap.c / config.h / rules.mk with tap dance, combos, key overrides and
+  macros written by kasane built into a firmware of about 66 KB). The temporary keymap folder and the build files are removed afterwards.
+
+Not verified: other keyboards (split keyboards, keyboards with `keyboard.json` only, renamed keyboards through `keyboard_aliases`), `QMK_USERSPACE`,
+a `qmk` that is on PATH (not through QMK MSYS), and other versions of QMK. The unit tests use a stand-in for `qmk` (`tests/fake_qmk.py`) and only show that the
+plumbing works.
 
 ## License
 

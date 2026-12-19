@@ -148,11 +148,23 @@ class CommandTests(BridgeTestCase):
         code, doc = self.run_cli("c2json", "--qmk-home", str(self.home), "--keyboard", "kasane_test/mini", "--file", str(f))
         self.assertEqual(code, 5)
 
-    def test_not_implemented_commands_say_so(self) -> None:
-        for argv in (["normalize", "--keycodes", "JP_YEN"], ["keycodes"]):
-            code, doc = self.run_cli(*argv)
-            self.assertEqual(code, 1)
-            self.assertEqual(doc["error"]["code"], "not-implemented")
+    def test_normalize_replaces_language_aliases_and_flags_unknown_names(self) -> None:
+        code, doc = self.run_cli("normalize", "--qmk-home", str(self.home), "--keycodes", "JP_YEN", "KC_A", "LT(1,JP_ZKHK)", "FOO_BAR", "MO(1)")
+        self.assertEqual(code, 0)
+        got = {r["in"]: (r["out"], r["known"]) for r in doc["data"]["results"]}
+        self.assertEqual(got["JP_YEN"], ("KC_INT3", True))
+        self.assertEqual(got["KC_A"], ("KC_A", True))
+        self.assertEqual(got["LT(1,JP_ZKHK)"], ("LT(1,KC_GRV)", True))   # KC_GRV is not in the stand-in's list, but the replacement is taken as written
+        self.assertEqual(got["FOO_BAR"], (None, False))
+        self.assertEqual(got["MO(1)"], ("MO(1)", True))
+
+    def test_keycodes_lists_names_and_filters_by_prefix(self) -> None:
+        code, doc = self.run_cli("keycodes", "--qmk-home", str(self.home))
+        self.assertEqual(code, 0)
+        self.assertEqual(doc["data"]["specVersion"], "0.0.9")
+        self.assertEqual([k["name"] for k in doc["data"]["keycodes"]], ["KC_A", "KC_INTERNATIONAL_3", "KC_LANGUAGE_1"])
+        code, doc = self.run_cli("keycodes", "--qmk-home", str(self.home), "--prefix", "KC_LNG")
+        self.assertEqual([k["name"] for k in doc["data"]["keycodes"]], ["KC_LANGUAGE_1"])   # matched through the alias
 
 
 class ValidateTests(BridgeTestCase):
@@ -200,6 +212,20 @@ class ValidateTests(BridgeTestCase):
         self.assertEqual(code, 6)
         self.assertTrue(any(m.get("line") == 3 and m["level"] == "error" for m in doc["data"]["messages"]), doc["data"]["messages"])
         self.assertFalse([p for p in keymaps.iterdir() if p.name.startswith("_kasane_validate_")])
+
+
+class LogTests(unittest.TestCase):
+    WELCOME = ("Welcome to QMK MSYS!\n  * Documentation:    https://docs.qmk.fm\n\nIf you have not already done so,\n"
+               "  run \x1b[1;33mqmk setup\x1b[0m to get started.\n  run \x1b[0;32mqmk compile -kb <keyboard> -km default\x1b[0m to start building.\n"
+               "  run \x1b[0;31mqmk config user.hide_welcome=True\x1b[0m to hide this message.\n")
+
+    def test_extract_json_skips_the_welcome_message_whose_colour_codes_contain_a_bracket(self) -> None:
+        from kasane_qmk_bridge import qmk_adapter as qa
+        self.assertEqual(qa.extract_json(self.WELCOME + '{\n  "a": [1, 2]\n}\n'), {"a": [1, 2]})
+
+    def test_clean_log_drops_the_welcome_message_and_colour_codes(self) -> None:
+        from kasane_qmk_bridge import qmk_adapter as qa
+        self.assertEqual(qa.clean_log(self.WELCOME + "Compiling: a.c  \x1b[32;01m[OK]\x1b[0m"), "Compiling: a.c  [OK]")
 
 
 class SafetyTests(BridgeTestCase):

@@ -26,6 +26,12 @@ elif args[:1] == ["info"]:
         sys.exit(1)
     print("Ψ log line before the JSON")
     print(json.dumps(INFO))
+elif args[:1] == ["__keycode-data__"]:
+    print(json.dumps({"specVersion": "0.0.9", "keycodes": [
+        {"name": "KC_A", "aliases": [], "value": "0x0004", "group": "basic"},
+        {"name": "KC_INTERNATIONAL_3", "aliases": ["KC_INT3"], "value": "0x0089", "group": "basic"},
+        {"name": "KC_LANGUAGE_1", "aliases": ["KC_LNG1"], "value": "0x0090", "group": "basic"}],
+        "languageAliases": {"JP_YEN": "KC_INT3", "JP_ZKHK": "KC_GRV"}}))
 elif args[:1] == ["c2json"]:
     path = Path(args[-1])
     if "BROKEN" in path.read_text(encoding="utf-8"):

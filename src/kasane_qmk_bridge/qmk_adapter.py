@@ -14,6 +14,7 @@ from __future__ import annotations
 import configparser
 import json
 import os
+import re
 import shlex
 import shutil
 import subprocess
@@ -140,6 +141,9 @@ def run_qmk(args: list[str], home: Path, timeout: float, cwd: Path | None = None
     elif shutil.which("qmk"):
         cmd = [shutil.which("qmk") or "qmk"] + args
     elif _msys_bash():
+        # qmk.exe in QMK MSYS refuses to run unless MSYSTEM=MINGW64 (a login shell then puts mingw64\\bin on PATH); CHERE_INVOKING keeps cwd.
+        env["MSYSTEM"] = "MINGW64"
+        env["CHERE_INVOKING"] = "1"
         cmd = [_msys_bash() or "bash", "-lc", "qmk " + " ".join(shlex.quote(a) for a in args)]
     else:
         raise BridgeError("qmk-cli-not-found", "The `qmk` command was not found. Install the QMK CLI (QMK MSYS) or put it on PATH.", NO_TOOLCHAIN)
@@ -152,14 +156,22 @@ def run_qmk(args: list[str], home: Path, timeout: float, cwd: Path | None = None
 
 
 def extract_json(text: str) -> Any:
-    """qmk may print log lines before the JSON; parse from the first '{' or '['."""
-    starts = [i for i in (text.find("{"), text.find("[")) if i >= 0]
-    if not starts:
-        raise BridgeError("parse-failed", "qmk printed no JSON", PARSE_FAILED)
-    try:
-        return json.loads(text[min(starts):])
-    except json.JSONDecodeError as ex:
-        raise BridgeError("parse-failed", f"could not read the JSON from qmk: {ex}", PARSE_FAILED) from ex
+    """qmk may print other text first (log lines; with QMK MSYS the login shell's welcome message, which contains '[' in colour codes).
+    Try each line that starts with '{' or '[' and return the first that parses as JSON."""
+    decoder = json.JSONDecoder()
+    pos = 0
+    last_error: json.JSONDecodeError | None = None
+    for line in text.splitlines(keepends=True):
+        if line[:1] in ("{", "["):
+            try:
+                value, _ = decoder.raw_decode(text, pos)
+                return value
+            except json.JSONDecodeError as ex:
+                last_error = ex
+        pos += len(line)
+    if last_error is not None:
+        raise BridgeError("parse-failed", f"could not read the JSON from qmk: {last_error}", PARSE_FAILED) from last_error
+    raise BridgeError("parse-failed", "qmk printed no JSON", PARSE_FAILED)
 
 
 # ---------------------------------------------------------------------------
@@ -236,6 +248,23 @@ def c2json(home: Path, keyboard: str, path: Path, keymap: str = "default") -> di
 # Validation
 # ---------------------------------------------------------------------------
 
+_ANSI_RE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
+
+
+def clean_log(text: str) -> str:
+    """Drops colour codes and the QMK MSYS login shell's welcome message from qmk's output."""
+    text = _ANSI_RE.sub("", text)
+    lines = text.splitlines()
+    if lines and lines[0].startswith("Welcome to QMK MSYS"):
+        i = 0
+        while i < len(lines) and not (lines[i].startswith("  run qmk config user.hide_welcome") or lines[i].startswith("  run qmk compile")):
+            i += 1
+        # skip to the end of the welcome block (the last "  run ..." line)
+        while i < len(lines) and lines[i].startswith("  run "):
+            i += 1
+        lines = lines[i:]
+    return "\n".join(lines)
+
 def _messages(text: str) -> list[dict[str, Any]]:
     out = []
     for line in text.splitlines():
@@ -261,7 +290,7 @@ def validate_keymap_json(home: Path, path: Path) -> dict[str, Any]:
         raise BridgeError("file-not-found", f"file not found: {path}", NOT_FOUND)
     read_limited(path)
     cp = run_qmk(["json2c", str(path)], home, 60)
-    log = (cp.stdout + "\n" + cp.stderr).strip()
+    log = clean_log(cp.stdout + "\n" + cp.stderr).strip()
     return {"ok": cp.returncode == 0, "stage": "json2c", "messages": _messages(log) or ([] if cp.returncode == 0 else [{"level": "error", "text": log[:500]}]), "logTail": "\n".join(log.splitlines()[-200:])}
 
 
@@ -310,6 +339,156 @@ def validate_keymap_dir(home: Path, folder: Path, keyboard: str, compile_it: boo
     finally:
         if target.exists() and target.name.startswith("_kasane_validate_"):
             shutil.rmtree(target, ignore_errors=True)
-    log = (cp.stdout + "\n" + cp.stderr).strip()
+        _remove_build_leftovers(home, name)
+    log = clean_log(cp.stdout + "\n" + cp.stderr).strip()
     msgs += _messages(log)
-    return {"ok": cp.returncode == 0, "stage": "compile", "messages": msgs[:100], "logTail": "\n".join(log.splitlines()[-200:])}
+    data: dict[str, Any] = {"ok": cp.returncode == 0, "stage": "compile", "messages": msgs[:100], "logTail": "\n".join(log.splitlines()[-200:])}
+    size = _firmware_size(log)
+    if size is not None:
+        data["firmwareSize"] = size
+    return data
+
+
+def _remove_build_leftovers(home: Path, name: str) -> None:
+    """`qmk compile` leaves <kb>_<name>.bin/.hex/.uf2 in qmk_firmware and files under .build; remove only those that carry our temporary keymap name."""
+    if not name.startswith("_kasane_validate_"):
+        return
+    for pattern, base in ((f"*{name}.*", home), (f"*{name}*", home / ".build")):
+        if not base.is_dir():
+            continue
+        for f in base.glob(pattern):
+            try:
+                if f.is_dir():
+                    shutil.rmtree(f, ignore_errors=True)
+                elif f.is_file():
+                    f.unlink()
+            except OSError:
+                pass
+
+
+def _firmware_size(log: str) -> int | None:
+    """The 'dec' column of the 'Size after:' table printed by qmk compile."""
+    lines = log.splitlines()
+    for i, line in enumerate(lines):
+        if line.strip().startswith("Size after") and i + 2 < len(lines):
+            parts = lines[i + 2].split()
+            if len(parts) >= 4 and parts[3].isdigit():
+                return int(parts[3])
+    return None
+
+
+# ---------------------------------------------------------------------------
+# Keycode names (keycodes / normalize)
+# ---------------------------------------------------------------------------
+
+# Runs inside QMK's own Python (the one that has `qmk` and `hjson` installed), so the keycode spec is read by QMK's own code.
+_KEYCODE_HELPER = r"""
+import json
+from qmk.keycodes import list_languages, load_spec
+spec = load_spec('latest')
+kcs = [{'name': e['key'], 'aliases': list(e.get('aliases', [])), 'value': v, 'group': e.get('group')} for v, e in spec['keycodes'].items()]
+lang = {}
+for l in sorted(list_languages()):
+    try:
+        s = load_spec('latest', l)
+    except Exception:
+        continue
+    for kc, a in (s.get('aliases') or {}).items():
+        k = a.get('key') if isinstance(a, dict) else None
+        if k:
+            lang.setdefault(k, kc)
+print(json.dumps({'specVersion': spec.get('version'), 'keycodes': kcs, 'languageAliases': lang}))
+"""
+
+
+def _cache_dir() -> Path:
+    base = os.environ.get("LOCALAPPDATA") or str(Path.home() / ".cache")
+    return Path(base) / "kasane-qmk-bridge" / "cache"
+
+
+def _run_qmk_python(home: Path, source: str, timeout: float) -> subprocess.CompletedProcess[str]:
+    """Runs a Python snippet with QMK's lib/python on the path, using the Python that belongs to the qmk install."""
+    env = dict(os.environ)
+    env["QMK_HOME"] = str(home)
+    env["PYTHONIOENCODING"] = "utf-8"
+    override = os.environ.get(TEST_QMK_ENV)
+    if override:  # tests: the stand-in prints the same JSON for "__keycode-data__"
+        cmd = ([sys.executable, override] if override.lower().endswith(".py") else [override]) + ["__keycode-data__"]
+    elif shutil.which("qmk"):
+        py = Path(shutil.which("qmk") or "").parent / ("python.exe" if os.name == "nt" else "python")
+        env["PYTHONPATH"] = str(home / "lib" / "python")
+        cmd = [str(py) if py.is_file() else "python", "-c", source]
+    elif _msys_bash():
+        env["MSYSTEM"] = "MINGW64"
+        env["CHERE_INVOKING"] = "1"
+        env["PYTHONPATH"] = str(home / "lib" / "python")
+        cmd = [_msys_bash() or "bash", "-lc", "python -c " + shlex.quote(source)]
+    else:
+        raise BridgeError("qmk-cli-not-found", "The `qmk` command was not found. Install the QMK CLI (QMK MSYS) or put it on PATH.", NO_TOOLCHAIN)
+    try:
+        return subprocess.run(cmd, cwd=str(home), env=env, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout, check=False)
+    except subprocess.TimeoutExpired as ex:
+        raise BridgeError("timeout", f"python did not finish in {int(timeout)} seconds", 1) from ex
+    except OSError as ex:
+        raise BridgeError("qmk-cli-failed", f"could not run python: {ex}", NO_TOOLCHAIN) from ex
+
+
+def keycode_data(home: Path, use_cache: bool = True) -> dict[str, Any]:
+    """{'specVersion', 'keycodes': [{name, aliases, value, group}], 'languageAliases': {JP_YEN: KC_INT3}} from this QMK's keycode spec.
+    Cached per qmk_firmware commit (not cached when the commit is unknown)."""
+    commit = read_git_commit(home)
+    cache_file = _cache_dir() / f"keycodes-{commit}.json"
+    if use_cache and commit != "unknown" and not os.environ.get(TEST_QMK_ENV) and cache_file.is_file():
+        try:
+            data = json.loads(cache_file.read_text(encoding="utf-8"))
+            if isinstance(data, dict) and isinstance(data.get("keycodes"), list):
+                return data
+        except (OSError, ValueError):
+            pass
+    cp = _run_qmk_python(home, _KEYCODE_HELPER, 120)
+    if cp.returncode != 0:
+        raise BridgeError("qmk-failed", ("could not read the keycode spec: " + clean_log(cp.stderr or cp.stdout)).strip()[:500], 1)
+    data = extract_json(cp.stdout)
+    if not isinstance(data, dict) or not isinstance(data.get("keycodes"), list):
+        raise BridgeError("parse-failed", "the keycode spec has an unexpected shape", PARSE_FAILED)
+    if use_cache and commit != "unknown" and not os.environ.get(TEST_QMK_ENV):
+        try:
+            cache_file.parent.mkdir(parents=True, exist_ok=True)
+            cache_file.write_text(json.dumps(data), encoding="utf-8")
+        except OSError:
+            pass
+    return data
+
+
+_IDENT_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+
+
+def normalize_keycodes(data: dict[str, Any], names: list[str]) -> list[dict[str, Any]]:
+    """For each keycode expression: replace language aliases (JP_YEN -> KC_INT3) token by token, and report whether every name in it is known.
+    Names directly followed by '(' are functions (MO, LT, ...) and are not checked here."""
+    lang: dict[str, str] = {k: v for k, v in (data.get("languageAliases") or {}).items() if isinstance(k, str) and isinstance(v, str)}
+    known: set[str] = set(lang)
+    for e in data["keycodes"]:
+        if isinstance(e, dict):
+            known.add(str(e.get("name")))
+            known.update(str(a) for a in e.get("aliases", []))
+    results = []
+    for text in names:
+        all_known = True
+        out: list[str] = []
+        pos = 0
+        for m in _IDENT_RE.finditer(text):
+            out.append(text[pos:m.start()])
+            tok = m.group(0)
+            is_func = text[m.end():m.end() + 1] == "("
+            if not is_func:
+                if tok in lang:
+                    tok = lang[tok]
+                elif tok not in known:
+                    all_known = False
+            out.append(tok)
+            pos = m.end()
+        out.append(text[pos:])
+        result = "".join(out)
+        results.append({"in": text, "out": result if all_known else None, "known": all_known})
+    return results
