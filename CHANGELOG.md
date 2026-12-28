@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.1 — 2026-12-29 (protocol 1, unchanged)
+
+First public release. No command or output changes from the final 0.2.0 source.
+
+- The exe no longer contains OpenSSL (`libcrypto`), which the bridge never used and whose 1.1 license does not go together with the GPL.
+- The exe zip now has the license texts of what is inside the exe (`licenses\`), and the source zip no longer has tool caches (`.mypy_cache`).
+- `build.ps1 -Sign` signs the exe; `SHA256SUMS` is written next to the zips.
+- README: how to get and set up the bridge (English and Japanese), and an up-to-date list of what was verified.
+
 ## 0.2.0 — 2026-12-19 (protocol 1, unchanged)
 
 First version run against a real QMK (qmk_firmware commit 8c04f471f6dd, QMK MSYS, `planck/rev6`).

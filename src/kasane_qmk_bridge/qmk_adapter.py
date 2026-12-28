@@ -1,12 +1,11 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Everything that touches QMK lives here (the one place to change when QMK changes).
 
-QMK is used through its public command line only (`qmk info`, `qmk list-keyboards`, `qmk c2json`, `qmk json2c`, `qmk compile`;
-documented on docs.qmk.fm) and through plain files in the user's qmk_firmware checkout. The `qmk` package is not imported.
+QMK is used through its public command line (`qmk info`, `qmk list-keyboards`, `qmk c2json`, `qmk json2c`, `qmk compile`; documented on
+docs.qmk.fm), through plain files in the user's qmk_firmware checkout, and, for `qmk.keycodes` and `qmk.keyboard`, through small helper scripts
+run in a separate process with QMK's own Python. The `qmk` package is never imported into this process.
 
-ASSUMPTIONS THAT COULD NOT BE CHECKED ON THE MACHINE THIS WAS WRITTEN ON (no qmk_firmware was available): the exact shape of
-`qmk info -f json` (read here as {"layouts": {NAME: {"layout": [{"matrix": [r, c], "x":, "y":, "w":, "h":, "label":}]}}}) and
-that `qmk c2json` prints a keymap.json to stdout. See README.md "Not verified".
+What was checked against a real QMK, and what was not, is in README.md ("Verified, and not yet").
 """
 
 from __future__ import annotations
